@@ -5,10 +5,10 @@ from sqlmodel import Session
 from pydantic import BaseModel
 from typing import Optional
 
-from src.database.session import get_session
-from src.agent.core import AgentCore
-from src.models.user import User
-from src.auth import (
+from ..database.session import get_session
+from ..agent.core import AgentCore
+from ..models.user import User
+from ..auth import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
     create_access_token,
     get_current_user,

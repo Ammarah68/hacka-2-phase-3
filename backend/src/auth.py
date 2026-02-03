@@ -5,9 +5,9 @@ from passlib.context import CryptContext
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlmodel import Session, select
-from src.database.session import get_session
-from src.models.user import User
-from src.config import settings
+from .database.session import get_session
+from .models.user import User
+from .config import settings
 
 # Configuration
 SECRET_KEY = "your-secret-key-change-me"  # In prod use settings.SECRET_KEY

@@ -1,7 +1,7 @@
 import inspect
 from typing import Callable, List, Dict, Any, get_type_hints
-from src.database.crud import add_todo, list_todos, update_todo, delete_todo
-from src.database.session import engine
+from ..database.crud import add_todo, list_todos, update_todo, delete_todo
+from ..database.session import engine
 from sqlmodel import Session
 
 # In a real MCP setup, we'd use the mcp sdk to define these.
@@ -9,8 +9,11 @@ from sqlmodel import Session
 # into OpenAI compatible tool definitions and a registry that can execute them.
 
 # We need a way to inject the session into the tools since the agent won't provide it
-def run_with_session(func: Callable, **kwargs):
+def run_with_session(func: Callable, user_id: str = None, **kwargs):
     with Session(engine) as session:
+        # Add user_id to kwargs if provided
+        if user_id is not None:
+            kwargs['user_id'] = user_id
         return func(session=session, **kwargs)
 
 # Registry of tools
@@ -50,13 +53,15 @@ class ToolRegistry:
                     param_type = "boolean"
                 elif param.annotation == int:
                     param_type = "integer"
+                elif param.annotation == inspect.Parameter.empty:
+                    param_type = "string"  # Default fallback
 
                 parameters["properties"][param_name] = {
                     "type": param_type,
                     "description": f"Parameter {param_name}"
                 }
 
-                if param.default == inspect.Parameter.empty:
+                if param.default == inspect.Parameter.empty and param_name != 'user_id':
                     parameters["required"].append(param_name)
 
             tool_def = {
@@ -71,12 +76,12 @@ class ToolRegistry:
 
         return tools_schema
 
-    def execute(self, tool_name: str, arguments: Dict[str, Any]):
+    def execute(self, tool_name: str, arguments: Dict[str, Any], user_id: str = None):
         if tool_name not in self.tools:
             raise ValueError(f"Tool {tool_name} not found")
 
         func = self.tools[tool_name]
-        return run_with_session(func, **arguments)
+        return run_with_session(func, user_id=user_id, **arguments)
 
 registry = ToolRegistry()
 
