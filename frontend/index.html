@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>S.P.Plan ChatKit</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #f8f9fa; height: 100vh; display: flex; flex-direction: column; }
+        .chat-container { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; }
+        .message { max-width: 80%; margin-bottom: 15px; padding: 10px 15px; border-radius: 15px; }
+        .message.user { align-self: flex-end; background-color: #007bff; color: white; border-bottom-right-radius: 5px; }
+        .message.assistant { align-self: flex-start; background-color: #e9ecef; color: black; border-bottom-left-radius: 5px; }
+        .input-area { padding: 20px; background-color: white; border-top: 1px solid #dee2e6; }
+        .loading { display: none; align-self: center; margin: 10px; }
+        .auth-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); display: flex; align-items: center; justify-content: center; z-index: 1000; }
+        .auth-box { background: white; padding: 30px; border-radius: 10px; width: 300px; }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+<!-- Auth Modal -->
+<div id="auth-overlay" class="auth-overlay">
+    <div class="auth-box">
+        <h4 class="mb-3 text-center" id="auth-title">Login</h4>
+        <div class="mb-3">
+            <input type="text" id="username" class="form-control mb-2" placeholder="Username">
+            <input type="password" id="password" class="form-control" placeholder="Password">
+        </div>
+        <button class="btn btn-primary w-100 mb-2" onclick="login()">Login</button>
+        <button class="btn btn-secondary w-100" onclick="register()">Register</button>
+        <div id="auth-error" class="text-danger mt-2 text-center small"></div>
+    </div>
+</div>
+
+<div class="container-fluid d-flex flex-column h-100 p-0">
+    <nav class="navbar navbar-dark bg-dark">
+        <div class="container-fluid">
+            <span class="navbar-brand mb-0 h1">S.P.Plan ChatKit</span>
+            <div class="d-flex align-items-center">
+                <span id="user-display" class="text-light me-3 small"></span>
+                <button class="btn btn-outline-light btn-sm me-2" onclick="startNewChat()">New Chat</button>
+                <button class="btn btn-outline-danger btn-sm" onclick="logout()">Logout</button>
+            </div>
+        </div>
+    </nav>
+
+    <div id="chat-container" class="chat-container">
+        <!-- Messages will appear here -->
+        <div class="message assistant">
+            Hello! I am your Todo List Assistant. How can I help you manage your tasks today?
+        </div>
+    </div>
+
+    <div class="spinner-border text-primary loading" id="loading-spinner" role="status">
+        <span class="visually-hidden">Loading...</span>
+    </div>
+
+    <div class="input-area">
+        <form id="chat-form" class="d-flex">
+            <input type="text" id="message-input" class="form-control me-2" placeholder="Type a message..." autocomplete="off">
+            <button type="submit" class="btn btn-primary">Send</button>
+        </form>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script>
+    let token = localStorage.getItem('accessToken');
+    let username = localStorage.getItem('username');
+    let conversationId = localStorage.getItem('currentConversationId') || null;
+
+    const authOverlay = document.getElementById('auth-overlay');
+    const authError = document.getElementById('auth-error');
+    const userDisplay = document.getElementById('user-display');
+    const chatContainer = document.getElementById('chat-container');
+    const chatForm = document.getElementById('chat-form');
+    const messageInput = document.getElementById('message-input');
+    const loadingSpinner = document.getElementById('loading-spinner');
+
+    if (token) {
+        authOverlay.classList.add('hidden');
+        userDisplay.textContent = `User: ${username}`;
+    }
+
+    async function authRequest(endpoint, username, password) {
+        try {
+            const formData = new URLSearchParams();
+            if (endpoint === '/api/auth/login') {
+                formData.append('username', username);
+                formData.append('password', password);
+            }
+
+            const body = endpoint === '/api/auth/login' ? formData : JSON.stringify({ username, password });
+            const headers = endpoint === '/api/auth/login'
+                ? { 'Content-Type': 'application/x-www-form-urlencoded' }
+                : { 'Content-Type': 'application/json' };
+
+            const response = await fetch(endpoint, {
+                method: 'POST',
+                headers: headers,
+                body: body
+            });
+
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.detail || 'Auth failed');
+            return data;
+        } catch (e) {
+            authError.textContent = e.message;
+            throw e;
+        }
+    }
+
+    async function login() {
+        const u = document.getElementById('username').value;
+        const p = document.getElementById('password').value;
+        try {
+            const data = await authRequest('/api/auth/login', u, p);
+            handleAuthSuccess(data, u);
+        } catch (e) {}
+    }
+
+    async function register() {
+        const u = document.getElementById('username').value;
+        const p = document.getElementById('password').value;
+        try {
+            const data = await authRequest('/api/auth/register', u, p);
+            handleAuthSuccess(data, u);
+        } catch (e) {}
+    }
+
+    function handleAuthSuccess(data, u) {
+        token = data.access_token;
+        username = u;
+        localStorage.setItem('accessToken', token);
+        localStorage.setItem('username', username);
+        authOverlay.classList.add('hidden');
+        userDisplay.textContent = `User: ${username}`;
+        startNewChat();
+    }
+
+    function logout() {
+        localStorage.removeItem('accessToken');
+        localStorage.removeItem('username');
+        token = null;
+        authOverlay.classList.remove('hidden');
+    }
+
+    function appendMessage(role, content) {
+        const msgDiv = document.createElement('div');
+        msgDiv.className = `message ${role}`;
+        if (role === 'assistant') {
+            msgDiv.innerHTML = marked.parse(content);
+        } else {
+            msgDiv.textContent = content;
+        }
+        chatContainer.appendChild(msgDiv);
+        chatContainer.scrollTop = chatContainer.scrollHeight;
+    }
+
+    async function sendMessage(message) {
+        appendMessage('user', message);
+        messageInput.value = '';
+        loadingSpinner.style.display = 'block';
+
+        try {
+            const response = await fetch('/api/chat', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                    message: message,
+                    conversation_id: conversationId
+                })
+            });
+
+            if (response.status === 401) {
+                logout();
+                throw new Error("Session expired. Please login again.");
+            }
+
+            const data = await response.json();
+
+            if (response.ok) {
+                appendMessage('assistant', data.response);
+                if (data.conversation_id) {
+                    conversationId = data.conversation_id;
+                    localStorage.setItem('currentConversationId', conversationId);
+                }
+            } else {
+                appendMessage('assistant', `Error: ${data.detail || 'Something went wrong'}`);
+            }
+        } catch (error) {
+            appendMessage('assistant', `Error: ${error.message}`);
+        } finally {
+            loadingSpinner.style.display = 'none';
+        }
+    }
+
+    chatForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const message = messageInput.value.trim();
+        if (message) {
+            sendMessage(message);
+        }
+    });
+
+    function startNewChat() {
+        conversationId = null;
+        localStorage.removeItem('currentConversationId');
+        chatContainer.innerHTML = '<div class="message assistant">Hello! I am your Todo List Assistant. How can I help you manage your tasks today?</div>';
+    }
+</script>
+</body>
+</html>
